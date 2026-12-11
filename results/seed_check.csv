@@ -1,0 +1,11 @@
+seed,feature_set,recall,precision,f1,pr_auc,test_failures
+0,raw + physics (v2 features),0.8235,0.9825,0.896,0.8956,68
+0,v3 (raw + physics + rules),0.8382,1.0,0.912,0.9017,68
+1,raw + physics (v2 features),0.8235,0.9492,0.8819,0.9196,68
+1,v3 (raw + physics + rules),0.8529,1.0,0.9206,0.9415,68
+7,raw + physics (v2 features),0.7647,0.963,0.8525,0.8925,68
+7,v3 (raw + physics + rules),0.8382,1.0,0.912,0.9046,68
+42,raw + physics (v2 features),0.8088,0.9649,0.88,0.8987,68
+42,v3 (raw + physics + rules),0.8382,1.0,0.912,0.9026,68
+2024,raw + physics (v2 features),0.8235,0.9655,0.8889,0.9096,68
+2024,v3 (raw + physics + rules),0.8382,1.0,0.912,0.9269,68

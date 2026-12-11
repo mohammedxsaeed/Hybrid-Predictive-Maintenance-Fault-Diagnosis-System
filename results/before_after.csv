@@ -1,0 +1,7 @@
+version,protocol,model,recall,precision,f1,pr_auc,note
+v2 (old shipped code),old threshold protocol,Random Forest,0.8676,0.7662,0.8138,0.8952,"read from the v2 results/metrics.csv (our Nov 24 run)"
+v2 code re-run by us,old threshold protocol,Random Forest,0.8676,0.7973,0.8310,0.9023,"same zip, re-run today: numbers in that file did not reproduce from its own pipeline.py"
+Abdelrahman zip (team),reported in its metrics.csv,Random Forest,0.8382,0.6477,0.7308,0.8550,"5-fold at 0.5 threshold, no threshold tuning; not reproducible from the shipped pipeline.py"
+v3 this version,new protocol (OOF train),Hybrid AE + Random Forest,0.8382,1.0000,0.9120,0.9098,"hold-out 80/20 stratified seed 42; threshold 0.7553"
+v2 features (5 seeds, RF@0.5),seed check (same protocol),Random Forest,0.8088,0.9650,0.8799,0.9032,"mean of seeds 0,1,7,42,2024 - results/seed_check.csv"
+v3 features (5 seeds, RF@0.5),seed check (same protocol),Random Forest,0.8411,1.0000,0.9137,0.9155,"mean of seeds 0,1,7,42,2024 - results/seed_check.csv"
