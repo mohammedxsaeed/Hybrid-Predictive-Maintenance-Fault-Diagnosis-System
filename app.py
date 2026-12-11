@@ -52,9 +52,10 @@ with t2:  # CSV tab
 
 with t3:  # comparison tab
     st.subheader("Model comparison (hold-out, threshold tuned on train OOF only)")
+    st.caption("Accuracy is shown for completeness; because failures are rare, compare Recall, F1, and PR-AUC before choosing a threshold.")
     m = pd.read_csv("results/metrics.csv")  # metrics table
     st.dataframe(m)  # show table
-    st.bar_chart(m.set_index("model")[["recall", "f1", "pr_auc"]])  # compare metrics
+    st.bar_chart(m.set_index("model")[["accuracy", "recall", "precision", "f1", "pr_auc"]])  # compare metrics
     st.subheader("Feature-engineering ablation (XGB, same split and threshold protocol)")
     st.dataframe(pd.read_csv("results/ablation.csv"))  # ablation table
     st.subheader("Recall / precision operating points of the deployed model")
@@ -81,7 +82,7 @@ with t4:  # retraining tab
         new = pd.read_csv(nf)
         base = load_data()
         full = clean(pd.concat([base, new[base.columns.intersection(new.columns)]], ignore_index=True))
-        with st.spinner("Retraining 7 models..."):
+        with st.spinner("Retraining 8 models, including two neural networks..."):
             res, abl, macro, gen, best, _, _ = train_all(full)
         st.success(f"Retrained on {len(full)} rows. New live model: {best}")
         st.dataframe(res)

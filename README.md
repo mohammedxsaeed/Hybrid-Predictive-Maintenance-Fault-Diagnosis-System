@@ -12,6 +12,21 @@ A physics-informed machine-learning application for predictive maintenance on th
 - Retraining workflow for new labelled AI4I-format data from the Streamlit interface.
 - Reproducible training scripts and an included trained model bundle for immediate deployment.
 
+## Model zoo and evaluation strategy
+
+The training pipeline now evaluates eight deliberately different model configurations rather than sending identical features and settings to every estimator:
+
+1. Logistic Regression using raw sensor and physics features as an interpretable linear baseline.
+2. Distance-weighted KNN using the complete engineered feature set.
+3. RBF SVM with class weighting and probability calibration.
+4. Balanced Random Forest with constrained depth and feature subsampling.
+5. Subsampled, regularized XGBoost with shallow trees.
+6. PyTorch MLP (NN), a compact two-hidden-layer neural network.
+7. Deep Neural Network, a deeper batch-normalized/dropout/AdamW model with class-weighted loss.
+8. Hybrid Autoencoder + Random Forest, which adds an out-of-fold anomaly score.
+
+Each model has its own feature subset or hyperparameters, so the comparison captures meaningful model diversity. The dashboard reports Accuracy, Recall, Precision, F1, and PR-AUC. Since failures are only about 3.39% of the dataset, Accuracy alone is not used for model selection. Thresholds are selected from out-of-fold training scores, and `results/operating_points.csv` shows the trade-off between higher recall and more false alarms.
+
 ## Tech stack
 
 - Python 3.11+ (tested in this environment on Python 3.12)
@@ -91,6 +106,8 @@ python seed_check.py
 ```
 
 Training rewrites files under `models/`, `results/`, and the sample upload file under `data/`. The evaluation protocol uses a stratified 80/20 hold-out, out-of-fold threshold selection on the training portion, and a separate test portion for reporting.
+
+The current regenerated evaluation includes distinct results for the linear, SVM, neural-network, and hybrid configurations. Tree-based models can still converge to similar decisions because the documented AI4I rules are highly predictive; that agreement is a property of the dataset, not duplicated model code.
 
 ## Run with Docker
 

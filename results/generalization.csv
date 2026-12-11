@@ -1,2 +1,2 @@
-setup,recall,precision,f1,pr_auc
-"Train on first 70% of rows, test on last 30% (no shuffle)",0.7377,1.0,0.8491,0.8514
+setup,accuracy,recall,precision,f1,pr_auc
+"Train on first 70% of rows, test on last 30% (no shuffle)",0.9947,0.7377,1.0,0.8491,0.8037

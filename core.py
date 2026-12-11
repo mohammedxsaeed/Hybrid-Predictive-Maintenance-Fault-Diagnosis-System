@@ -167,7 +167,45 @@ class TorchMLP(BaseEstimator, ClassifierMixin):  # deep-learning classifier with
         return np.c_[1 - p, p]  # [P(healthy), P(failure)]
 
     def predict(self, X):  # hard labels
-        return (self.predict_proba(X)[:, 1] > 0.5).astype(int)  # threshold at 0.5
+        return (self.predict_proba(X)[:, 1] > 0.5).astype(int)  # hard labels
+
+
+class TorchDNN(BaseEstimator, ClassifierMixin):  # deeper, regularized neural network
+    def __init__(self, epochs=80, lr=5e-4, dropout=0.20, pos_weight=2.5):
+        self.epochs = epochs
+        self.lr = lr
+        self.dropout = dropout
+        self.pos_weight = pos_weight
+
+    def fit(self, X, y):
+        torch.manual_seed(7)
+        X = torch.tensor(np.asarray(X), dtype=torch.float32)
+        y = torch.tensor(np.asarray(y), dtype=torch.float32)
+        self.classes_ = np.array([0, 1])
+        self.net_ = nn.Sequential(
+            nn.Linear(X.shape[1], 64), nn.BatchNorm1d(64), nn.ReLU(), nn.Dropout(self.dropout),
+            nn.Linear(64, 32), nn.ReLU(), nn.Dropout(self.dropout),
+            nn.Linear(32, 16), nn.ReLU(), nn.Linear(16, 1)
+        )
+        opt = torch.optim.AdamW(self.net_.parameters(), lr=self.lr, weight_decay=1e-4)
+        lossf = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(self.pos_weight))
+        self.net_.train()
+        for _ in range(self.epochs):
+            for i in torch.randperm(len(X)).split(128):
+                opt.zero_grad()
+                lossf(self.net_(X[i]).squeeze(1), y[i]).backward()
+                opt.step()
+        self.net_.eval()
+        return self
+
+    def predict_proba(self, X):
+        self.net_.eval()
+        with torch.no_grad():
+            p = torch.sigmoid(self.net_(torch.tensor(np.asarray(X), dtype=torch.float32))).squeeze(1).numpy()
+        return np.c_[1 - p, p]
+
+    def predict(self, X):
+        return (self.predict_proba(X)[:, 1] > 0.5).astype(int)
 
 
 NUM = ["Air temperature [K]", "Process temperature [K]", "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]"]  # numeric sensor columns

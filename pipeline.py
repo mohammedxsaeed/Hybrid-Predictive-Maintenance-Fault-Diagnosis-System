@@ -9,7 +9,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import recall_score, precision_score, f1_score, average_precision_score, confusion_matrix
+from sklearn.metrics import accuracy_score, recall_score, precision_score, f1_score, average_precision_score, confusion_matrix
 from xgboost import XGBClassifier
 from core import *
 
@@ -61,18 +61,39 @@ def pick_threshold(y, s, target=RECALL_TARGET, tol=RECALL_TOL):
 
 
 def xgb():  # shallower trees + subsampling = less overfitting on only ~340 failures
-    return XGBClassifier(n_estimators=300, max_depth=3, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
-                         eval_metric="logloss", n_jobs=-1, random_state=0)
+    return XGBClassifier(n_estimators=220, max_depth=2, min_child_weight=3, learning_rate=0.04,
+                         subsample=0.75, colsample_bytree=0.75, reg_lambda=2.0,
+                         eval_metric="logloss", n_jobs=-1, random_state=11)
 
 
 HYBNAME = "Hybrid AE + Random Forest"
-HYB = lambda: RandomForestClassifier(300, min_samples_leaf=2, n_jobs=-1, random_state=0)
+HYB = lambda: RandomForestClassifier(240, max_depth=10, min_samples_leaf=3, max_features=0.7,
+                                      class_weight="balanced_subsample", n_jobs=-1, random_state=21)
+
+
+MODEL_FEATURES = {
+    # Linear baseline intentionally uses raw + physics only, not hard rule flags.
+    "Logistic Regression": BASE_COLS + PHYS_COLS,
+    "KNN": ALL_COLS,
+    "SVM (RBF)": BASE_COLS + PHYS_COLS + RULE_COLS,
+    "Random Forest": ALL_COLS,
+    "XGBoost": BASE_COLS + PHYS_COLS + RULE_COLS,
+    "PyTorch MLP (NN)": ALL_COLS,
+    "Deep Neural Network": BASE_COLS + PHYS_COLS + RULE_COLS,
+}
 
 
 def model_zoo():
-    return {"Logistic Regression": LogisticRegression(max_iter=1000), "KNN": KNeighborsClassifier(25, weights="distance"),
-            "SVM (RBF)": SVC(kernel="rbf"), "Random Forest": RandomForestClassifier(300, min_samples_leaf=2, n_jobs=-1, random_state=0),
-            "XGBoost": xgb(), "PyTorch MLP": TorchMLP()}
+    return {
+        "Logistic Regression": LogisticRegression(C=0.35, class_weight="balanced", max_iter=1500, random_state=3),
+        "KNN": KNeighborsClassifier(n_neighbors=31, weights="distance", p=2),
+        "SVM (RBF)": SVC(C=1.8, gamma="scale", kernel="rbf", class_weight="balanced", probability=True, random_state=5),
+        "Random Forest": RandomForestClassifier(260, max_depth=12, min_samples_leaf=3, max_features=0.65,
+                                                  class_weight="balanced_subsample", n_jobs=-1, random_state=13),
+        "XGBoost": xgb(),
+        "PyTorch MLP (NN)": TorchMLP(epochs=55, lr=7e-4),
+        "Deep Neural Network": TorchDNN(epochs=80, lr=5e-4, dropout=0.20, pos_weight=2.5),
+    }
 
 
 def oof_ae(Xtr, ytr, cols, k=3):
@@ -85,7 +106,7 @@ def oof_ae(Xtr, ytr, cols, k=3):
 
 
 def metrics_row(y, pr, s):
-    return {"recall": recall_score(y, pr), "precision": precision_score(y, pr, zero_division=0), "f1": f1_score(y, pr),
+    return {"accuracy": accuracy_score(y, pr), "recall": recall_score(y, pr), "precision": precision_score(y, pr, zero_division=0), "f1": f1_score(y, pr),
             "pr_auc": average_precision_score(y, s)}
 
 
@@ -103,7 +124,9 @@ def train_all(df, out="."):
     zoo = model_zoo(); zoo[HYBNAME] = HYB()
     rows, fitted, oofs, tests = [], {}, {}, {}
     for n, m in zoo.items():
-        a, b = (Xtr_h, Xte_h) if n.startswith("Hybrid") else (Xtr, Xte)
+        model_cols = list(Xtr_h.columns) if n.startswith("Hybrid") else MODEL_FEATURES[n]
+        a, b = ((Xtr_h[model_cols], Xte_h[model_cols]) if n.startswith("Hybrid")
+                else (Xtr[model_cols], Xte[model_cols]))
         meth = "predict_proba" if hasattr(m, "predict_proba") else "decision_function"
         oof = cross_val_predict(pipe(m), a, ytr, cv=cv, method=meth)
         oof = oof[:, 1] if oof.ndim == 2 else oof
@@ -114,26 +137,28 @@ def train_all(df, out="."):
         row = {"model": n, "threshold": round(thr, 4)}
         row.update({k: round(v, 4) for k, v in metrics_row(yte, pr, s).items()})
         at5 = metrics_row(yte, s >= 0.5, s)
-        row.update({"recall@0.5": round(at5["recall"], 4), "precision@0.5": round(at5["precision"], 4), "f1@0.5": round(at5["f1"], 4)})
+        row.update({"accuracy@0.5": round(at5["accuracy"], 4), "recall@0.5": round(at5["recall"], 4),
+                    "precision@0.5": round(at5["precision"], 4), "f1@0.5": round(at5["f1"], 4)})
         row.update({"cv_f1_tuned": round(oof_f1, 4), "fit_s": round(fit_s, 3), "predict_s": round(pred_s, 4)})
-        rows.append(row); fitted[n] = (p, thr); oofs[n] = oof; tests[n] = s
+        rows.append(row); fitted[n] = (p, thr, model_cols); oofs[n] = oof; tests[n] = s
         print(n, "done", flush=True)
     res = pd.DataFrame(rows).round(4)
     # deployed model is picked on TRAIN-CV F1 only; ties go to the interpretable tree models (SHAP-ready)
     pref = {HYBNAME: 0, "Random Forest": 1, "XGBoost": 2}
-    cand = res[res["model"] != "SVM (RBF)"].copy()  # SVM has no probabilities -> not deployable
+    cand = res.copy()
     cand["pref"] = cand["model"].map(lambda m: pref.get(m, 9))
     best = cand.sort_values(["cv_f1_tuned", "pref"], ascending=[False, True]).iloc[0]["model"]
-    det, thr = fitted[best]
+    det, thr, best_cols = fitted[best]
     use_ae = best.startswith("Hybrid")
     # generalization under shift: train on first 70% of rows (file order), test on last 30%, everything refitted
     k = int(len(df) * 0.7); Xa, Xb, ya, yb = X.iloc[:k].copy(), X.iloc[k:].copy(), y.iloc[:k], y.iloc[k:]
     if use_ae:
         sc2 = StandardScaler().fit(Xa[ya == 0][ae_cols]); ae2 = train_ae(sc2.transform(Xa[ya == 0][ae_cols]))
         Xa["ae_score"] = oof_ae(Xa, ya, ae_cols); Xb["ae_score"] = ae_score(ae2, sc2.transform(Xb[ae_cols]))
-    zz = model_zoo(); zz[HYBNAME] = HYB(); q = pipe(zz[best]); q.fit(Xa, ya); pr2 = score(q, Xb) >= thr
-    gen = {"setup": "Train on first 70% of rows, test on last 30% (no shuffle)", "recall": recall_score(yb, pr2),
-           "precision": precision_score(yb, pr2, zero_division=0), "f1": f1_score(yb, pr2), "pr_auc": average_precision_score(yb, score(q, Xb))}
+    zz = model_zoo(); zz[HYBNAME] = HYB()
+    q = pipe(zz[best]); q.fit(Xa[best_cols], ya); gen_scores = score(q, Xb[best_cols]); pr2 = gen_scores >= thr
+    gen = {"setup": "Train on first 70% of rows, test on last 30% (no shuffle)", "accuracy": accuracy_score(yb, pr2), "recall": recall_score(yb, pr2),
+           "precision": precision_score(yb, pr2, zero_division=0), "f1": f1_score(yb, pr2), "pr_auc": average_precision_score(yb, gen_scores)}
     # fault-type classifier (5 classes) on top of the same features
     le = LabelEncoder().fit(ftr[ytr == 1])
     fm = XGBClassifier(n_estimators=150, max_depth=3, learning_rate=0.1, eval_metric="mlogloss", n_jobs=-1, random_state=0)
@@ -150,7 +175,7 @@ def train_all(df, out="."):
         row = {"setup": n, "n_features": len(cols), "threshold": round(t, 4)}
         row.update({k: round(v, 4) for k, v in metrics_row(yte, s >= t, s).items()})
         at5 = metrics_row(yte, s >= 0.5, s)
-        row.update({"recall@0.5": round(at5["recall"], 4), "f1@0.5": round(at5["f1"], 4)})
+        row.update({"accuracy@0.5": round(at5["accuracy"], 4), "recall@0.5": round(at5["recall"], 4), "f1@0.5": round(at5["f1"], 4)})
         abl.append(row)
     abl = pd.DataFrame(abl)
     # operating points of the deployed model: what recall costs in precision (thresholds picked on OOF train only)
@@ -165,7 +190,7 @@ def train_all(df, out="."):
     # documented-rule sanity check (evidence, not a model input)
     rc = rule_check(df)
     # feature importance of the deployed tree model
-    cols_used = list(Xtr_h.columns) if use_ae else list(Xtr.columns)
+    cols_used = best_cols
     tree = det.named_steps["m"]
     if hasattr(tree, "feature_importances_"):
         w = tree.feature_importances_
@@ -175,7 +200,7 @@ def train_all(df, out="."):
                                    random_state=SEED, n_jobs=-1).importances_mean
     imp = pd.DataFrame({"feature": cols_used, "importance": w}).sort_values("importance", ascending=False)
     bundle = {"detector": det, "threshold": thr, "best": best, "use_ae": use_ae, "fault": fm, "le": le, "ae_scaler": ae_sc, "ae_cols": ae_cols,
-              "cols": list(Xtr_h.columns) if use_ae else list(Xtr.columns), "d": len(ae_cols), "n_rows": len(df),
+              "cols": best_cols, "d": len(ae_cols), "n_rows": len(df),
               "seed": SEED, "test_size": TEST_SIZE, "feature_groups": {"base": BASE_COLS, "physics": PHYS_COLS, "rules": RULE_COLS}}
     os.makedirs(os.path.join(out, "models"), exist_ok=True); os.makedirs(os.path.join(out, "results"), exist_ok=True)
     joblib.dump(bundle, os.path.join(out, "models/bundle.joblib")); torch.save(ae.state_dict(), os.path.join(out, "models/ae.pt"))
