@@ -5,11 +5,11 @@ Machine Learning course project, December 2026.
 
 | Name | GitHub | Section | Area |
 |------|--------|---------|------|
-| Abdelrahman Ashraf Mohamed | @ | 3 | |
+| Abdelrahman Ashraf Mohamed | @abdalrahman321123 | 3 | |
 | Ali Mohamed Ali | @ | 4 | |
 | Omar Mohamed Ramadan | @ | 4 | |
-| Mohamed Saeed Mohamed | @mohammedxsaeed | 5 | Team lead, pipeline, evaluation, deployment |
-| Mohab Amgad Mohamed | @ | 6 | |
+| Mohamed Saeed Mohamed | @mohammedxsaeed | 5 | Team lead, pipeline, Feature Engineering, evaluation, deployment |
+| Mohab Amgad Mohamed | @Mohab-Wahab | 6 | |
 | Yasser Abdelnasser Hassan | @ | 6 | |
 
 ## Add yourself
